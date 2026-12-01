@@ -12,3 +12,4 @@ class Person(Base):
 
     # Email-ku maximum 255 characters allow pannrom.
     email = Column(String(255), nullable=False, unique=True)
+    password_hash = Column(String(255), nullable=True)

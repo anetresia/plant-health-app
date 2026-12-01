@@ -1,6 +1,8 @@
 import os
 
 from dotenv import load_dotenv
+
+from app.config import database_port
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -11,7 +13,7 @@ load_dotenv()
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "3306")
+DB_PORT = database_port()
 DB_NAME = os.getenv("DB_NAME", "ai_plant_health_db")
 
 # Password-la special characters irundhaalum connection URL correct-aa
@@ -23,7 +25,7 @@ DATABASE_URL = URL.create(
     username=DB_USER,
     password=DB_PASSWORD,
     host=DB_HOST,
-    port=int(DB_PORT),
+    port=DB_PORT,
     database=DB_NAME,
 )
 

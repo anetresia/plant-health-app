@@ -1,0 +1,46 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.local
+.vercel/
+.railway/
+
+# Python and Node environments
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.coverage
+
+# Database exports and local databases
+backups/
+PlantCareBackups/
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.sqlite
+*.sqlite3
+
+# Logs and temporary artifacts
+logs/
+*.log
+*.tmp
+*.temp
+*.swp
+tmp/
+temp/
+screenshots/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db

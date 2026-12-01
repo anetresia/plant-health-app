@@ -1,19 +1,18 @@
-from pydantic import BaseModel
+﻿from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+PlantLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 
 
 class PlantCreate(BaseModel):
-    name: str
-    plant_type: str
-    location: str | None = None
-    owner_name: str
+    name: PlantLabel
+    plant_type: PlantLabel
+    location: Location | None = None
 
 
-class PlantResponse(BaseModel):
+class PlantResponse(PlantCreate):
+    model_config = ConfigDict(from_attributes=True)
     id: int
-    name: str
-    plant_type: str
-    location: str | None
     owner_name: str
-
-    class Config:
-        from_attributes = True

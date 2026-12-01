@@ -24,6 +24,8 @@ class PlantCheckResponse(BaseModel):
     id: int
     plant_id: int
     symptoms: str
+    status: str = "awaiting"
+    community_shared: bool = False
     ai_result: PlantAIResult | None = None
     check_date: date
 

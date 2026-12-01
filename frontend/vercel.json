@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/register", "destination": "/index.html" },
+    { "source": "/plants", "destination": "/index.html" },
+    { "source": "/health-check", "destination": "/index.html" },
+    { "source": "/explore", "destination": "/index.html" },
+    { "source": "/explore/:id", "destination": "/index.html" }
+  ]
+}

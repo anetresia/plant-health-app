@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   getPlants,
@@ -8,104 +8,12 @@ import {
   getPlantChecks,
 } from "../services/api";
 
-
-// ==========================================
-// STRUCTURED AI RESULT
-// ==========================================
-
-function AIResultDisplay({ result }) {
-  if (!result) {
-    return null;
-  }
-
-  let parsedResult = result;
-
-  if (typeof parsedResult === "string") {
-    try {
-      parsedResult = JSON.parse(parsedResult);
-    } catch {
-      return (
-        <div className="ai-result">
-          <h3>🤖 AI Analysis Result</h3>
-          <p>
-            This saved result is in an older format.
-            Please analyse a new plant check.
-          </p>
-        </div>
-      );
-    }
-  }
-
-  if (
-    typeof parsedResult !== "object" ||
-    Array.isArray(parsedResult)
-  ) {
-    return null;
-  }
-
-  return (
-    <div className="ai-result">
-      <h3>🤖 AI Analysis Result</h3>
-
-      <section>
-        <h4>Possible Issue</h4>
-        <p>
-          {parsedResult.possible_issue || "Not available"}
-        </p>
-      </section>
-
-      <section>
-        <h4>Explanation</h4>
-        <p>
-          {parsedResult.explanation || "Not available"}
-        </p>
-      </section>
-
-      <section>
-        <h4>Care Suggestions</h4>
-
-        {Array.isArray(parsedResult.care_suggestions) &&
-        parsedResult.care_suggestions.length > 0 ? (
-          <ul>
-            {parsedResult.care_suggestions.map(
-              (item, index) => (
-                <li key={index}>{item}</li>
-              )
-            )}
-          </ul>
-        ) : (
-          <p>No care suggestions available.</p>
-        )}
-      </section>
-
-      <section>
-        <h4>Expert Advice</h4>
-
-        {parsedResult.expert_advice_needed === true ? (
-          <p>
-            ⚠️ Expert agricultural advice is recommended.
-          </p>
-        ) : parsedResult.expert_advice_needed === false ? (
-          <p>
-            Continue monitoring your plant. Seek expert
-            advice if the symptoms persist or worsen.
-          </p>
-        ) : (
-          <p>Expert advice status is not available.</p>
-        )}
-      </section>
-    </div>
-  );
-}
-
-
-// ==========================================
-// PLANT CHECK COMPONENT
-// ==========================================
+import CommunityShare from "../components/CommunityShare";
+import AnalysisResult from "../components/AnalysisResult";
+import { Icon, Status } from "../components/Design";
 
 function PlantCheck({ selectedPlantId }) {
   const [plants, setPlants] = useState([]);
-
   const [selectedId, setSelectedId] = useState(
     selectedPlantId ? String(selectedPlantId) : ""
   );
@@ -113,19 +21,26 @@ function PlantCheck({ selectedPlantId }) {
   const [symptoms, setSymptoms] = useState("");
   const [checkDate, setCheckDate] = useState("");
 
-  // Selected image File object.
   const [selectedImage, setSelectedImage] = useState(null);
-
-  // Image preview URL.
   const [imagePreview, setImagePreview] = useState("");
 
   const [currentCheck, setCurrentCheck] = useState(null);
+  const latestSubmission = useRef(null);
+  const hasRunningCheck = useRef(false);
+  const [historyWarning, setHistoryWarning] = useState("");
+  const [shareCheck, setShareCheck] = useState(null);
+  const [sharingMessage, setSharingMessage] = useState("");
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
 
+  // General page errors appear near the page header.
   const [error, setError] = useState("");
+
+  // Analysis errors appear below the Analyse button.
+  const [analysisError, setAnalysisError] = useState("");
+
   const [symptomsError, setSymptomsError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -203,44 +118,32 @@ function PlantCheck({ selectedPlantId }) {
   }, []);
 
   // ==========================================
-  // UPDATE SELECTED PLANT
-  // ==========================================
-
+  // Load the selected history and refresh running checks until they settle.
+  const historyIsRunning = history.some((check) => check.status === "analyzing");
   useEffect(() => {
-    if (selectedPlantId) {
-      setSelectedId(String(selectedPlantId));
-    }
-  }, [selectedPlantId]);
-
-  // ==========================================
-  // LOAD PLANT HISTORY
-  // ==========================================
-
-  useEffect(() => {
+    if (!selectedId) return;
+    let live = true;
     async function loadHistory() {
-      if (!selectedId) {
-        setHistory([]);
-        return;
-      }
-
       try {
-        setError("");
-
         const data = await getPlantChecks(selectedId);
-        setHistory(data);
-      } catch (err) {
-        console.error(err);
-        setError(
-          err.message || "Failed to load check history."
-        );
+        if (live) {
+          setHistory(data);
+          setHistoryWarning("");
+        }
+      } catch {
+        if (live) setHistoryWarning("The history could not be loaded.");
       }
     }
-
-    loadHistory();
-  }, [selectedId]);
+    if (!historyIsRunning) loadHistory();
+    const interval = historyIsRunning ? setInterval(loadHistory, 2500) : null;
+    return () => {
+      live = false;
+      clearInterval(interval);
+    };
+  }, [selectedId, historyIsRunning]);
 
   // ==========================================
-  // CLEAN UP PREVIEW URL
+  // CLEAN UP IMAGE PREVIEW
   // ==========================================
 
   useEffect(() => {
@@ -252,22 +155,28 @@ function PlantCheck({ selectedPlantId }) {
   }, [imagePreview]);
 
   // ==========================================
-  // RESET IMAGE
+  // CLEAR SELECTED IMAGE
   // ==========================================
 
   function clearSelectedImage() {
     setSelectedImage(null);
     setImagePreview("");
+
+    const input = document.getElementById("plant-image");
+
+    if (input) {
+      input.value = "";
+    }
   }
 
   // ==========================================
   // IMAGE SELECTION
   // ==========================================
 
-  function handleImageChange(e) {
-    const file = e.target.files?.[0];
+  function selectImage(file) {
 
     setError("");
+    setAnalysisError("");
     setMessage("");
 
     if (!file) {
@@ -283,17 +192,17 @@ function PlantCheck({ selectedPlantId }) {
 
     if (!allowedTypes.includes(file.type)) {
       clearSelectedImage();
-      e.target.value = "";
 
-      setError("Please select a JPG, PNG, or WebP image.");
+      setAnalysisError(
+        "Please select a JPG, PNG, or WebP image."
+      );
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
       clearSelectedImage();
-      e.target.value = "";
 
-      setError("Image size must not exceed 5 MB.");
+      setAnalysisError("Image size must not exceed 5 MB.");
       return;
     }
 
@@ -307,13 +216,19 @@ function PlantCheck({ selectedPlantId }) {
 
   function handlePlantChange(e) {
     setSelectedId(e.target.value);
+    setHistory([]);
+    setSharingMessage("");
+    setHistoryWarning("");
+
     setCurrentCheck(null);
     setSymptoms("");
     setCheckDate("");
+
     clearSelectedImage();
 
     setMessage("");
     setError("");
+    setAnalysisError("");
     setSymptomsError("");
   }
 
@@ -323,8 +238,10 @@ function PlantCheck({ selectedPlantId }) {
 
   function handleSymptomsChange(e) {
     setSymptoms(e.target.value);
+
     setSymptomsError("");
     setError("");
+    setAnalysisError("");
     setMessage("");
   }
 
@@ -332,10 +249,21 @@ function PlantCheck({ selectedPlantId }) {
   // SAVE PLANT CHECK
   // ==========================================
 
+  async function refreshHistory() {
+    try {
+      setHistory(await getPlantChecks(selectedId));
+      setHistoryWarning("");
+    } catch {
+      setHistoryWarning("The history could not be refreshed.");
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
+    if (hasRunningCheck.current) return;
 
     setError("");
+    setAnalysisError("");
     setMessage("");
     setCurrentCheck(null);
     setSymptomsError("");
@@ -358,55 +286,65 @@ function PlantCheck({ selectedPlantId }) {
     }
 
     try {
+      hasRunningCheck.current = true;
       setLoading(true);
 
-      // Image illama check details mattum save pannrom.
+      // Save check details only. The image is not uploaded here.
+      const key = JSON.stringify([selectedId, symptoms.trim(), checkDate]);
+      if (latestSubmission.current?.key !== key) {
+        latestSubmission.current = { key, id: crypto.randomUUID() };
+      }
       const data = await createPlantCheck({
+        request_id: latestSubmission.current.id,
         plant_id: Number(selectedId),
         symptoms: symptoms.trim(),
         check_date: checkDate,
       });
 
+      latestSubmission.current = null;
       setCurrentCheck(data);
+
       setMessage(
-        selectedImage
-          ? "Plant check saved. Your selected image is ready for AI analysis."
-          : "Plant check saved successfully."
+        "Plant check saved. Upload a clear image of your selected plant to continue with AI analysis."
       );
 
       setSymptoms("");
       setCheckDate("");
 
-      // Image state-ai clear panna maattom.
-      // AI analysis-ku image thevai.
-
-      const updatedHistory = await getPlantChecks(
-        selectedId
-      );
-
-      setHistory(updatedHistory);
+      await refreshHistory();
     } catch (err) {
       console.error(err);
       setError(
         err.message || "Failed to save plant check."
       );
     } finally {
+      hasRunningCheck.current = false;
       setLoading(false);
     }
   }
 
   // ==========================================
-  // ANALYSE WITH AI
+  // ANALYSE PLANT WITH AI
   // ==========================================
 
   async function handleAnalyze() {
+    if (hasRunningCheck.current) return;
+    setAnalysisError("");
+    setError("");
+    setMessage("");
+    setSymptomsError("");
+
     if (!currentCheck) {
+      setAnalysisError("Please save the plant check first.");
       return;
     }
 
-    setError("");
-    setSymptomsError("");
-    setMessage("");
+    if (!selectedImage) {
+      setAnalysisError(
+        "Please upload an image of your selected plant before analysis."
+      );
+      return;
+    }
 
     const validationError = validateSymptoms(
       currentCheck.symptoms
@@ -414,14 +352,15 @@ function PlantCheck({ selectedPlantId }) {
 
     if (validationError) {
       setSymptomsError(validationError);
-      setError(validationError);
+      setAnalysisError(validationError);
       return;
     }
 
     try {
+      hasRunningCheck.current = true;
       setAnalyzing(true);
 
-      // Image-ai analysis request-la mattum send pannrom.
+      // Backend verifies the image before generating results.
       const data = await analyzePlantCheck(
         currentCheck.id,
         selectedImage
@@ -430,20 +369,20 @@ function PlantCheck({ selectedPlantId }) {
       setCurrentCheck(data);
       setMessage("Plant analysis completed successfully.");
 
-      // Analysis mudinja piragu local image state clear pannrom.
+      // Clear the image only after successful analysis.
       clearSelectedImage();
 
-      const updatedHistory = await getPlantChecks(
-        selectedId
-      );
-
-      setHistory(updatedHistory);
+      await refreshHistory();
     } catch (err) {
-      console.error(err);
-      setError(
+      console.error("Plant analysis error:", err);
+
+      await refreshHistory();
+      // Keep the selected image so the user can retry.
+      setAnalysisError(
         err.message || "Failed to analyze plant."
       );
     } finally {
+      hasRunningCheck.current = false;
       setAnalyzing(false);
     }
   }
@@ -461,297 +400,105 @@ function PlantCheck({ selectedPlantId }) {
   // ==========================================
 
   return (
-    <div className="page">
-      {/* PAGE HEADER */}
-      <div className="hero">
-        <div className="hero-icon">🌱</div>
-
-        <h1>Plant Health Check</h1>
-
-        <p>
-          Check your plant's symptoms and review its
-          previous health information.
-        </p>
-      </div>
-
-      {/* GENERAL ERROR */}
-      {error && (
-        <div className="error-message" role="alert">
-          {error}
-        </div>
-      )}
-
-      {/* SUCCESS MESSAGE */}
-      {message && (
-        <div className="success-message" role="status">
-          {message}
-        </div>
-      )}
-
-      {/* SELECTED PLANT INFORMATION */}
-      {selectedPlant && (
-        <div className="form-card">
-          <h2>🌿 {selectedPlant.name}</h2>
-
-          <p>
-            <strong>Type:</strong>{" "}
-            {selectedPlant.plant_type}
-          </p>
-
-          <p>
-            <strong>Location:</strong>{" "}
-            {selectedPlant.location || "Not specified"}
-          </p>
-
-          <p>
-            <strong>Owner:</strong>{" "}
-            {selectedPlant.owner_name}
-          </p>
-        </div>
-      )}
-
-      {/* PLANT CHECK FORM */}
-      <div className="form-card">
-        <h2>New Health Check</h2>
-
-        <p className="card-description">
-          Describe your plant symptoms and optionally
-          upload a plant image for AI analysis.
-        </p>
-
-        <form onSubmit={handleSubmit}>
-          {/* PLANT SELECT */}
-          <label htmlFor="plant-select">
-            Select Plant
-          </label>
-
-          <select
-            id="plant-select"
-            value={selectedId}
-            onChange={handlePlantChange}
-            required
-          >
-            <option value="">-- Select a plant --</option>
-
-            {plants.map((plant) => (
-              <option
-                key={plant.id}
-                value={plant.id}
-              >
-                {plant.name} - {plant.plant_type}
-              </option>
-            ))}
-          </select>
-
-          {/* SYMPTOMS */}
-          <label htmlFor="plant-symptoms">
-            What problem are you noticing?
-          </label>
-
-          <textarea
-            id="plant-symptoms"
-            rows="5"
-            value={symptoms}
-            onChange={handleSymptomsChange}
-            placeholder="Example: The lower leaves are turning yellow and curling..."
-            required
-            aria-invalid={Boolean(symptomsError)}
-            aria-describedby={
-              symptomsError ? "symptoms-error" : undefined
-            }
-            style={
-              symptomsError
-                ? { border: "1px solid #dc2626" }
-                : undefined
-            }
-          />
-
-          {symptomsError && (
-            <p
-              id="symptoms-error"
-              role="alert"
-              style={{
-                color: "#dc2626",
-                fontSize: "14px",
-                marginTop: "6px",
-                marginBottom: "12px",
-                lineHeight: "1.5",
-              }}
-            >
-              ⚠️ {symptomsError}
-            </p>
-          )}
-
-          {/* IMAGE UPLOAD */}
-          <label htmlFor="plant-image">
-            Plant Image (Optional)
-          </label>
-
-          <input
-            id="plant-image"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={handleImageChange}
-            disabled={loading || analyzing}
-          />
-
-          <p className="card-description">
-            JPG, PNG, or WebP. Maximum size: 5 MB.
-            The image is sent for AI analysis and is not
-            stored in your database.
-          </p>
-
-          {/* IMAGE PREVIEW */}
-          {imagePreview && (
-            <div style={{ margin: "16px 0" }}>
-              <img
-                src={imagePreview}
-                alt="Selected plant preview"
-                style={{
-                  display: "block",
-                  width: "100%",
-                  maxWidth: "360px",
-                  maxHeight: "300px",
-                  objectFit: "contain",
-                  borderRadius: "10px",
-                  border: "1px solid #ddd",
-                }}
-              />
-
-              <p>
-                Selected file: {selectedImage?.name}
-              </p>
-
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => {
-                  clearSelectedImage();
-
-                  const input = document.getElementById(
-                    "plant-image"
-                  );
-
-                  if (input) {
-                    input.value = "";
-                  }
-                }}
-                disabled={loading || analyzing}
-              >
-                Remove Image
+    <div className="page check-page">
+      <header className="page-header"><div><p className="eyebrow">YOUR JOURNAL</p>
+        <h1>Plant health check</h1><p>Record what you see, then add a photo for a care assessment.</p>
+      </div></header>
+      {error && <p className="error-message" role="alert">{error}</p>}
+      {sharingMessage && <p className="success-message" role="status">{sharingMessage}</p>}
+      {message && <p className="success-message" role="status">{message}</p>}
+      <div className="check-layout">
+        <div className="check-work">
+          <section className="form-card">
+            <div className="section-label"><span className="feature-icon"><Icon name="journal" /></span>
+              <div><h2>Check details</h2><p>Choose a plant and describe any visible changes.</p></div></div>
+            <form className="stack" onSubmit={handleSubmit}>
+              <label htmlFor="plant-select">Plant</label>
+              <select id="plant-select" value={selectedId} onChange={handlePlantChange} required disabled={loading || analyzing}>
+                <option value="">Select a plant</option>
+                {plants.map((plant) => <option key={plant.id} value={plant.id}>{plant.name}</option>)}
+              </select>
+              {selectedPlant && <p className="inline-meta">{selectedPlant.plant_type}{selectedPlant.location && <> / <Icon name="pin" size={15} />{selectedPlant.location}</>}</p>}
+              <label htmlFor="plant-symptoms">Symptoms</label>
+              <textarea id="plant-symptoms" maxLength={2000} rows={4} value={symptoms} onChange={handleSymptomsChange}
+                placeholder="Example: Lower leaves are turning yellow and curling." required disabled={loading || analyzing}
+                aria-invalid={Boolean(symptomsError)} aria-describedby={symptomsError ? "symptoms-error" : undefined} />
+              {symptomsError && <p id="symptoms-error" className="field-error" role="alert">{symptomsError}</p>}
+              <label htmlFor="check-date">Check date</label>
+              <input id="check-date" type="date" value={checkDate} onChange={(event) => setCheckDate(event.target.value)}
+                required disabled={loading || analyzing} />
+              <button className="primary-btn" type="submit" disabled={loading || analyzing}>
+                {loading ? "Saving..." : "Save plant check"} <Icon name="arrow" size={17} />
               </button>
-            </div>
-          )}
-
-          {/* CHECK DATE */}
-          <label htmlFor="check-date">
-            Check Date
-          </label>
-
-          <input
-            id="check-date"
-            type="date"
-            value={checkDate}
-            onChange={(e) =>
-              setCheckDate(e.target.value)
-            }
-            required
-          />
-
-          {/* SAVE CHECK */}
-          <button
-            className="primary-btn"
-            type="submit"
-            disabled={loading || analyzing}
-          >
-            {loading ? "Saving..." : "Save Plant Check"}
-          </button>
-        </form>
-      </div>
-
-      {/* CURRENT CHECK */}
-      {currentCheck && (
-        <div className="form-card">
-          <h2>Latest Health Check</h2>
-
-          <p>
-            <strong>Problem:</strong>
-          </p>
-
-          <p>{currentCheck.symptoms}</p>
-
-          <p>
-            <strong>Check Date:</strong>{" "}
-            {currentCheck.check_date}
-          </p>
-
-          {/* ANALYSE BUTTON */}
-          {!currentCheck.ai_result && (
-            <>
-              {selectedImage && (
-                <p>
-                  📷 Image selected: {selectedImage.name}
-                </p>
-              )}
-
-              <button
-                className="primary-btn"
-                type="button"
-                onClick={handleAnalyze}
-                disabled={analyzing || loading}
-              >
-                {analyzing
-                  ? "Analysing..."
-                  : selectedImage
-                    ? "Analyse Image with AI"
-                    : "Analyse with AI"}
-              </button>
-            </>
-          )}
-
-          {/* STRUCTURED AI RESULT */}
-          <AIResultDisplay
-            result={currentCheck.ai_result}
-          />
-        </div>
-      )}
-
-      {/* PREVIOUS HISTORY */}
-      {selectedId && (
-        <div className="form-card">
-          <h2>Previous Health Checks</h2>
-
-          {history.length === 0 ? (
-            <p>
-              No previous checks found for this plant.
-            </p>
-          ) : (
-            history.map((check) => (
-              <div
-                className="history-card"
-                key={check.id}
-              >
-                <h3>Check #{check.id}</h3>
-
-                <p>
-                  <strong>Date:</strong>{" "}
-                  {check.check_date}
-                </p>
-
-                <p>
-                  <strong>Problem noticed:</strong>
-                </p>
-
-                <p>{check.symptoms}</p>
-
-                <AIResultDisplay
-                  result={check.ai_result}
-                />
+            </form>
+          </section>
+          {currentCheck && <section className="form-card active-assessment">
+            <div className="section-label"><span className="feature-icon"><Icon name="camera" /></span><div>
+              <h2>Photo assessment</h2><p>{currentCheck.check_date} / {currentCheck.symptoms}</p>
+            </div></div>
+            <Status status={analyzing ? "analyzing" : (history.find((check) => check.id === currentCheck.id)?.status ?? currentCheck.status)} />
+            {!currentCheck.ai_result && <>
+              <div className="photo-upload" aria-busy={analyzing}>
+                <label className="drop-zone" htmlFor="plant-image"
+                  onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+                    event.preventDefault();
+                    if (!analyzing && !loading && event.dataTransfer.files.length) selectImage(event.dataTransfer.files[0]);
+                  }}>
+                  <span className="feature-icon"><Icon name="camera" /></span>
+                  <strong>{imagePreview ? "Replace photo" : "Choose or drop a plant photo"}</strong>
+                  <span>JPG, PNG, or WebP, up to 5 MB</span>
+                  <input id="plant-image" type="file" accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => selectImage(event.target.files?.[0])} disabled={loading || analyzing}
+                    aria-describedby="photo-guide" className="sr-only" />
+                </label>
+                <p id="photo-guide">Google Gemini receives the photo to generate this assessment.</p>
+                {imagePreview && <figure className="photo-preview"><img src={imagePreview} alt="Selected plant preview" />
+                  <figcaption>{selectedImage.name}</figcaption><button className="text-btn" type="button"
+                    disabled={analyzing || loading} onClick={clearSelectedImage}>Remove photo</button></figure>}
               </div>
-            ))
-          )}
+              {analysisError && <p className="error-message" role="alert">{analysisError}</p>}
+              {analyzing && <div className="analysis-progress" role="status"><span className="progress-track" />
+                <strong>Analyzing your photo</strong><p>Checking the image and preparing care suggestions.</p></div>}
+              <button className="primary-btn" type="button" onClick={handleAnalyze} disabled={analyzing || loading || !selectedImage}>
+                {analyzing ? "Analyzing..." : analysisError && selectedImage ? "Retry analysis" : "Analyze photo"}
+              </button>
+            </>}
+            <AnalysisResult result={currentCheck.ai_result} />
+          </section>}
         </div>
-      )}
+        <aside className="form-card check-history" aria-labelledby="history-title">
+          <div className="section-label"><span className="feature-icon"><Icon name="history" /></span><div>
+            <h2 id="history-title">Check history</h2><p>Past observations and unfinished checks.</p>
+          </div></div>
+          {historyWarning && <p className="error-message" role="alert">{historyWarning} <button className="text-btn" onClick={refreshHistory}>Retry</button></p>}
+          {!history.length && !historyWarning && <div className="history-empty"><p>{selectedId ? "No saved checks yet." : "Select a plant to see its checks."}</p></div>}
+          {history.map((check) => <details className="history-card" key={check.id}>
+            <summary><span><time dateTime={check.check_date}>{check.check_date}</time><span className="history-preview">{check.symptoms}</span></span><Status status={check.status} /></summary>
+            <div className="history-details">
+              <p>{check.symptoms}</p>
+              {!check.ai_result && check.status !== "analyzing" && <button type="button" className="secondary-btn"
+                disabled={analyzing || loading} onClick={(event) => {
+                  event.currentTarget.closest("details").open = false;
+                  setCurrentCheck(check);
+                  setAnalysisError("");
+                  requestAnimationFrame(() => document.getElementById("plant-image")?.focus());
+                }}>Resume analysis</button>}
+              <AnalysisResult result={check.ai_result} />
+              {check.ai_result && check.status === "completed" && (
+                <button type="button" className="secondary-btn" onClick={() => setShareCheck(check)}>
+                  {check.community_shared ? "Unshare assessment" : "Share with community"}
+                </button>
+              )}
+            </div>
+          </details>)}
+        </aside>
+      </div>
+      {shareCheck && selectedPlant && <CommunityShare check={shareCheck} plantName={selectedPlant.name}
+        onClose={() => setShareCheck(null)} onChange={(checkId, published) => {
+          setHistory((entries) => entries.map((entry) => entry.id === checkId ? { ...entry, community_shared: published } : entry));
+          setSharingMessage(published ? "Assessment published to Explore." : "Assessment removed from Explore.");
+          refreshHistory();
+        }} />}
     </div>
   );
 }
